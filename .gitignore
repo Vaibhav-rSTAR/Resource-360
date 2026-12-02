@@ -1,0 +1,25 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / build
+node_modules/
+dist/
+
+# Local data and import reports
+*.db
+*.dump
+*.sql.gz
+migration-preview.json
+migration-preview*.json
+workbook-migration-preview.json
+
+# OS files
+.DS_Store
