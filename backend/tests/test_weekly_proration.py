@@ -149,3 +149,39 @@ def test_past_first_week_needs_override_when_dates_change():
     r = client.put(f'/api/assignments/{aid}', json={'version': 2, 'start_date': '2026-11-17', 'override_past': True, 'confirm_overlap': True}, headers=h())
     assert r.status_code == 200
     assert hours(aid)['2026-11-16'] == 32                                                           # Tue-Fri = 4 days (from the 40h full week)
+
+
+# ---------- changing the contractual % recalculates weekly hours (reported bug) ----------
+def _edit(aid, **body):
+    v = client.get(f'/api/assignments/{aid}', headers=h()).json()['version']
+    r = client.put(f'/api/assignments/{aid}', json={'version': v, **body}, headers=h())
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_commitment_change_recalculates_weekly_hours():
+    a = create('Eli', role_name='Commit', commitment_pct=100, start_date='2026-11-23', end_date='2026-12-16')   # ends Wed 16 Dec
+    assert hours(a['id']) == {'2026-11-23': 40, '2026-11-30': 40, '2026-12-07': 40, '2026-12-14': 24}
+    _edit(a['id'], commitment_pct=50, commitment_effective_from='2026-11-30')                    # from Monday
+    assert hours(a['id']) == {'2026-11-23': 40, '2026-11-30': 20, '2026-12-07': 20, '2026-12-14': 12}
+    _edit(a['id'], commitment_pct=100, commitment_effective_from='2026-12-09')                   # from Wednesday
+    assert hours(a['id']) == {'2026-11-23': 40, '2026-11-30': 20, '2026-12-07': 32, '2026-12-14': 24}   # 2 days x 4h + 3 days x 8h
+    d = client.get(f'/api/assignments/{a["id"]}', headers=h()).json()
+    assert [(c['pct'], c['from']) for c in d['commitments']] == [(100, '2026-11-23'), (50, '2026-11-30'), (100, '2026-12-09')]
+
+
+def test_commitment_recalculation_can_be_skipped_or_reapplied():
+    a = create('Eli', role_name='Opt', commitment_pct=100, start_date='2026-11-30', end_date='2026-12-11', confirm_overlap=True)
+    _edit(a['id'], commitment_pct=50, commitment_effective_from='2026-11-30', recalculate_hours=False, confirm_overlap=True)
+    assert hours(a['id']) == {'2026-11-30': 40, '2026-12-07': 40}                                # opted out: unchanged
+    client.put('/api/allocations', json={'assignment_id': a['id'], 'week_start': '2026-12-07', 'hours': 33}, headers=h())   # manual edit
+    _edit(a['id'], commitment_pct=50, commitment_effective_from='2026-11-30')                    # same %, re-apply
+    assert hours(a['id']) == {'2026-11-30': 20, '2026-12-07': 20}
+
+
+def test_commitment_change_cannot_rewrite_past_weeks_without_override():
+    a = create('Eli', role_name='Past', commitment_pct=100, start_date='2026-11-23', end_date='2026-12-04', confirm_overlap=True)
+    v = client.get(f'/api/assignments/{a["id"]}', headers=h()).json()['version']
+    r = client.put(f'/api/assignments/{a["id"]}', json={'version': v, 'commitment_pct': 50, 'commitment_effective_from': '2026-11-16'}, headers=h())
+    assert r.status_code == 422                                                                  # effective date in a past week
+    assert hours(a['id']) == {'2026-11-23': 40, '2026-11-30': 40}

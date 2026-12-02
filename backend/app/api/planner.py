@@ -711,6 +711,9 @@ class AssignmentUpdate(BaseModel):
     weekly_effective_from: date | None = None
     comments: str | None = Field(default=None, max_length=2000)
     reason: str | None = Field(default=None, max_length=500)
+    # When commitment_pct is sent, recalculate weekly hours from its effective date (capacity x % x working days / 5).
+    # Also works when the % is unchanged, to re-apply it to the weekly hours.
+    recalculate_hours: bool = True
     confirm_overlap: bool = False
     override_past: bool = False
 
@@ -799,6 +802,26 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
             before["commitment"] = {"pct": current.commitment_pct if current else None}
             after["commitment"] = {"pct": payload.commitment_pct, "effective_from": eff}
             effective = eff
+        # Weekly hours follow the contractual %: recalculate from the effective date to the end of the assignment
+        # (per working day, so mid-week changes and partial first/last weeks are pro-rated). Explicit weekly hours
+        # entered in the same request (below) still take precedence.
+        if payload.recalculate_hours and payload.commitment_pct is not None:
+            db.flush()
+            cs = db.scalars(select(CAC).where(CAC.assignment_id == a.id)).all()
+            win_start, win_end = rules.effective_window(a, project)
+            last = win_end or db.scalar(select(func.max(WPA.week_start)).where(WPA.assignment_id == a.id))
+            if last is None:
+                date_warnings.append("Weekly hours were not recalculated: set an assignment end date first")
+            else:
+                capacity = db.get(Resource, a.resource_id).weekly_capacity_hours or 40
+                recalculated = 0
+                for w in horizon_weeks(rules.week_start_of(eff), last):
+                    h = rules.commitment_hours_for_week(w, win_start, win_end, cs, capacity)
+                    if h is not None:
+                        week_changes[w] = h
+                        recalculated += 1
+                after["hours_recalculated_from"] = {"from": eff, "weeks": recalculated}
+                effective = effective or eff
 
     if payload.weekly_hours is not None:
         wf = rules.week_start_of(payload.weekly_effective_from or cw)

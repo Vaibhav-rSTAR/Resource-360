@@ -56,6 +56,33 @@ def prorated_hours(full_week: float, week: date, start: date | None = None, end:
     return round_half(full_week * working_days_in_week(week, start, end) / WORKING_DAYS_PER_WEEK)
 
 
+def commitment_for_day(commitments, d: date):
+    """Commitment in effect on a single day: a dated one covering the day wins over an undated one."""
+    undated = None
+    for c in commitments:
+        if c.effective_from is None and c.effective_to is None:
+            undated = undated or c
+        elif (c.effective_from or date.min) <= d <= (c.effective_to or date.max):
+            return c
+    return undated
+
+
+def commitment_hours_for_week(week: date, start: date | None, end: date | None, commitments, capacity: float) -> float | None:
+    """Planned hours for a week derived from the contractual %: each working day (Mon-Fri) inside [start, end] counts
+    capacity x % / 5 using the % in effect that day, so mid-week % changes and partial weeks are handled.
+    Returns None if any covered day has no contractual % (hours then stay as they are)."""
+    total = 0.0
+    for i in range(WORKING_DAYS_PER_WEEK):
+        d = week + timedelta(days=i)
+        if (start and d < start) or (end and d > end):
+            continue
+        c = commitment_for_day(commitments, d)
+        if c is None or c.commitment_pct is None:
+            return None
+        total += (capacity or 40) * c.commitment_pct / 100 / WORKING_DAYS_PER_WEEK
+    return round_half(total)
+
+
 def hours_for_week(full_week: float, week: date, start: date | None, end: date | None) -> float:
     """Pro-rate a week the dates partly cover. A week entirely outside the dates keeps the requested hours so the
     normal validation rejects it (instead of silently writing 0 and clearing existing hours)."""

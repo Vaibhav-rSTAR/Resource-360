@@ -23,3 +23,6 @@ workbook-migration-preview.json
 
 # OS files
 .DS_Store
+
+# Excel sync reconciliation reports (contain business data)
+backend/sync-reports/
