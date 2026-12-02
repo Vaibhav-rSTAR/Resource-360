@@ -187,7 +187,7 @@ def test_release_keeps_history():
 # --- resource assignment ---
 def test_create_assignment_rules():
     body = {'project_id': IDS['p2'], 'resource_id': IDS['bea'], 'role_name': 'Dev', 'billable_classification': 'Billable', 'commitment_pct': 50,
-            'start_date': '2026-11-23', 'end_date': '2027-03-31'}
+            'start_date': '2026-11-23', 'end_date': '2027-03-31', 'weekly_hours': 0}   # 0 = plan later (empty would derive 20h from 50%)
     assert client.post('/api/assignments', json=body, headers=h('pm')).status_code == 403
     assert client.post('/api/assignments', json=body, headers=h('dm')).status_code == 403   # P2 outside DM portfolio
     r = client.post('/api/assignments', json=body, headers=h('rm'))

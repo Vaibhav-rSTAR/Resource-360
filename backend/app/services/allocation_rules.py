@@ -30,6 +30,58 @@ def is_project_closed(project) -> bool:
     return (project.status or "").strip().lower() in CLOSED_PROJECT_STATUSES
 
 
+# ---------- weekly hours calculation (start date, end date, commitment %) ----------
+WORKING_DAYS_PER_WEEK = 5          # Monday-Friday; a full week = weekly capacity (40h = 5 x 8h)
+
+
+def working_days_in_week(week: date, start: date | None = None, end: date | None = None) -> int:
+    """Working days (Mon-Fri) of the week starting `week` that fall inside [start, end] (None = open-ended)."""
+    days = (week + timedelta(days=i) for i in range(WORKING_DAYS_PER_WEEK))
+    return sum(1 for d in days if (start is None or d >= start) and (end is None or d <= end))
+
+
+def round_half(hours: float) -> float:
+    """Round to the 0.5-hour steps the planner accepts."""
+    return round(hours * 2) / 2
+
+
+def full_week_hours(capacity: float, commitment_pct: float) -> float:
+    """Hours for a full working week at the given commitment, e.g. 40h x 50% = 20h."""
+    return round_half((capacity or 40) * commitment_pct / 100)
+
+
+def prorated_hours(full_week: float, week: date, start: date | None = None, end: date | None = None) -> float:
+    """Full-week hours scaled by the working days the assignment covers in that week.
+    Example: week of Mon 16 Nov, assignment starts Wed 18 Nov -> 3 of 5 days -> 40h becomes 24h."""
+    return round_half(full_week * working_days_in_week(week, start, end) / WORKING_DAYS_PER_WEEK)
+
+
+def hours_for_week(full_week: float, week: date, start: date | None, end: date | None) -> float:
+    """Pro-rate a week the dates partly cover. A week entirely outside the dates keeps the requested hours so the
+    normal validation rejects it (instead of silently writing 0 and clearing existing hours)."""
+    if (start and week + timedelta(days=6) < start) or (end and week > end):
+        return full_week
+    return prorated_hours(full_week, week, start, end)
+
+
+def rescale_for_dates(hours: float, week: date, old_start, old_end, new_start, new_end) -> float | None:
+    """Hours for `week` after the assignment dates change, keeping the same full-week rate:
+    hours x new working days / old working days (e.g. 40h full week, start moved to Wed -> 24h).
+    Returns None when the week's coverage is unchanged (or was zero before)."""
+    old_days = working_days_in_week(week, old_start, old_end)
+    new_days = working_days_in_week(week, new_start, new_end)
+    if old_days == new_days or old_days == 0:
+        return None
+    return round_half(hours * new_days / old_days)
+
+
+def effective_window(assignment=None, project=None) -> tuple[date | None, date | None]:
+    """The dates an assignment can actually be worked: its own dates, limited by the project dates."""
+    starts = [d for d in (getattr(assignment, "start_date", None), getattr(project, "start_date", None)) if d]
+    ends = [d for d in (getattr(assignment, "end_date", None), getattr(project, "end_date", None)) if d]
+    return (max(starts) if starts else None, min(ends) if ends else None)
+
+
 INACTIVE_PROJECT_STATUSES = CLOSED_PROJECT_STATUSES | {"inactive"}
 
 
@@ -122,13 +174,15 @@ def commitment_for_week(commitments, week: date):
     return undated
 
 
-def cell_warnings(week: date, hours: float, person_week_total: float, capacity: float, commitment) -> list[str]:
+def cell_warnings(week: date, hours: float, person_week_total: float, capacity: float, commitment,
+                  start: date | None = None, end: date | None = None) -> list[str]:
     warnings = []
     if person_week_total > capacity:
         warnings.append(f"Week of {week.isoformat()}: person is planned {person_week_total:g}h across all projects "
                         f"(over {capacity:g}h capacity by {person_week_total - capacity:g}h)")
     if hours > 0 and commitment is not None and commitment.commitment_pct is not None:
-        expected = round(commitment.commitment_pct / 100 * capacity, 2)
+        # Expected hours for this week, pro-rated when the assignment starts or ends part-way through it.
+        expected = prorated_hours(full_week_hours(capacity, commitment.commitment_pct), week, start, end)
         if abs(hours - expected) > 1e-9:
             warnings.append(f"Week of {week.isoformat()}: {hours:g}h planned differs from the "
                             f"{commitment.commitment_pct:g}% contractual commitment ({expected:g}h)")

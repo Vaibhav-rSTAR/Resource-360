@@ -313,3 +313,18 @@ def test_client_and_project_changes_in_audit_history():
     pr = client.get(f'/api/audit?entity=project&entity_id={IDS["lp"]}', headers=h('rm')).json()['items']
     assert pr[0]['action'] == 'close' and pr[0]['after']['assignments_released'] == 1 and pr[0]['project'] == 'Legacy Project'
     assert client.get('/api/audit?entity=all&q=acme', headers=h('rm')).json()['total'] >= 5
+
+
+def test_imported_project_without_start_date_or_code_can_be_edited():
+    db = SessionLocal()
+    try:
+        p = Project(client_id=IDS['legacy'], name='Undated Internal', status='Active')       # imported: no code, no dates
+        db.add(p); db.commit(); pid = p.id
+    finally:
+        db.close()
+    d = client.get(f'/api/projects/{pid}', headers=h('rm')).json()
+    assert d['can_manage'] is True and d['start_date'] is None
+    r = client.put(f'/api/projects/{pid}', json={'version': d['version'], 'description': 'Internal work', 'project_type': 'Internal'}, headers=h('rm'))
+    assert r.status_code == 200, r.text
+    d = client.get(f'/api/projects/{pid}', headers=h('rm')).json()
+    assert d['description'] == 'Internal work' and d['project_type'] == 'Internal' and d['start_date'] is None

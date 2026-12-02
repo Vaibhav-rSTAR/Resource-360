@@ -47,6 +47,8 @@ tr.closed-row td,tr.closed-row td.sticky{color:#8a96a8;background:#fafbfc}tr.clo
 .sub-wrap{padding:6px 0 10px 28px}.sub-table{width:100%;border-collapse:collapse;font-size:12px}.sub-table th{text-align:left;font-size:10px;letter-spacing:.5px;color:#8491a4;padding:6px 8px;border-bottom:1px solid #e6ebf2;background:#f8fafd}.sub-table td{padding:7px 8px;border-bottom:1px solid #f0f2f6;color:#43536a}.sub-table td.num{text-align:right;font-variant-numeric:tabular-nums}
 .kv{display:grid;grid-template-columns:200px 1fr;gap:6px 14px;font-size:12.5px;background:#f8fafd;border:1px solid #e8edf4;border-radius:8px;padding:12px 14px}.kv>span{color:#7b8798}.kv>b{font-weight:600;color:#25354c}
 .sub-h{margin:14px 0 6px;font:700 13px Manrope;color:#24344c}
+.modal-foot .foot-note:not(:empty){color:#b4323c;font-weight:600}
+.error-detail{white-space:pre-wrap;background:#fff3f3;border:1px solid #f3c6c9;border-radius:7px;padding:10px;font-size:12px;color:#9b2c35;max-height:160px;overflow:auto}
 /* ---- Resource Master ---- */
 .skill-filters{margin-top:8px}.chip.tag{display:inline-flex;align-items:center;gap:4px}.chip.tag button{border:0;background:none;padding:0;cursor:pointer;color:inherit;display:inline-flex}
 .select.num-in{width:90px}.sub-h.first{margin-top:0}.danger-btn:hover{border-color:#e7a3a8!important;color:#c43e49!important}

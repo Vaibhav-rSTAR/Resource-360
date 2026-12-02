@@ -187,8 +187,10 @@ def apply_changes(db: Session, user: User, a: RPA, changes: list[tuple[date, flo
         commitments = db.scalars(select(CAC).where(CAC.assignment_id == a.id)).all()
         totals = dict(db.execute(select(WPA.week_start, func.sum(WPA.hours)).join(RPA, RPA.id == WPA.assignment_id)
                                  .where(RPA.resource_id == a.resource_id, WPA.week_start.in_(weeks)).group_by(WPA.week_start)).all())
+        win_start, win_end = rules.effective_window(a, project)
         for wk, h in changes:
-            warnings += rules.cell_warnings(wk, h, totals.get(wk, 0) or 0, capacity, rules.commitment_for_week(commitments, wk))
+            warnings += rules.cell_warnings(wk, h, totals.get(wk, 0) or 0, capacity, rules.commitment_for_week(commitments, wk),
+                                            start=win_start, end=win_end)
     if audit and (after or extra):
         write_audit(db, user, a, operation, {"weeks": before, **({"override_past": True} if allow_past else {})},
                     {"weeks": after, **(extra or {})})
@@ -551,8 +553,9 @@ class BulkUpdate(BaseModel):
     assignment_id: int
     from_week: date
     to_week: date
-    hours: float = Field(ge=0, le=rules.MAX_WEEK_HOURS)
+    hours: float = Field(ge=0, le=rules.MAX_WEEK_HOURS)   # hours for a FULL working week
     skip_existing: bool = False
+    prorate: bool = True        # scale weeks the assignment / project only partly covers by working days
     override_past: bool = False
 
 
@@ -567,10 +570,14 @@ def bulk_update(payload: BulkUpdate, db: Session = Depends(get_db), user: User =
         filled = set(db.scalars(select(WPA.week_start).where(WPA.assignment_id == a.id, WPA.week_start.in_(weeks), WPA.hours > 0)).all())
         skipped = len(filled)
         weeks = [w for w in weeks if w not in filled]
-    result = apply_changes(db, user, a, [(w, payload.hours) for w in weeks], allow_past=allow, operation="bulk_set",
-                           extra={"from_week": weeks[0].isoformat() if weeks else None, "hours": payload.hours, "skip_existing": payload.skip_existing})
+    start, end = rules.effective_window(a, db.get(Project, a.project_id))
+    changes = [(w, rules.hours_for_week(payload.hours, w, start, end) if payload.prorate else payload.hours) for w in weeks]
+    prorated = sum(1 for (w, h) in changes if payload.prorate and h != payload.hours)
+    result = apply_changes(db, user, a, changes, allow_past=allow, operation="bulk_set",
+                           extra={"from_week": weeks[0].isoformat() if weeks else None, "hours": payload.hours,
+                                  "skip_existing": payload.skip_existing, "prorated_weeks": prorated})
     db.commit()
-    return {"status": "saved", "skipped": skipped, "changed": result["changed"], "warnings": result["warnings"]}
+    return {"status": "saved", "skipped": skipped, "changed": result["changed"], "prorated_weeks": prorated, "warnings": result["warnings"]}
 
 
 class CopyPattern(BaseModel):
@@ -656,18 +663,40 @@ def create_assignment(payload: NewAssignment, db: Session = Depends(get_db), use
     db.add(CAC(assignment_id=a.id, commitment_pct=payload.commitment_pct, effective_from=payload.start_date))
     filled = {"weeks": []}
     skipped_past = 0
-    if payload.weekly_hours:
+    # Full-week hours: as entered, or derived from the contractual % (capacity x commitment %).
+    full = payload.weekly_hours if payload.weekly_hours is not None else (
+        rules.full_week_hours(resource.weekly_capacity_hours or 40, payload.commitment_pct) if payload.commitment_pct is not None else None)
+    prorated = 0
+    if full:
         weeks = horizon_weeks(payload.start_date, payload.end_date)
         if not allow:
             skipped_past = sum(1 for w in weeks if w < rules.current_week())
             weeks = [w for w in weeks if w >= rules.current_week()]
-        filled = apply_changes(db, user, a, [(w, payload.weekly_hours) for w in weeks], allow_past=allow, operation="create", audit=False)
+        start, end = rules.effective_window(a, project)
+        changes = [(w, rules.prorated_hours(full, w, start, end)) for w in weeks]
+        prorated = sum(1 for w, h in changes if h != full)
+        filled = apply_changes(db, user, a, [(w, h) for w, h in changes if h > 0], allow_past=allow, operation="create", audit=False)
     write_audit(db, user, a, "create", None,
                 {**payload.model_dump(exclude={"override_past"}), "assignment_id": a.id, "weeks": filled.get("after", [])},
                 effective_date=payload.start_date, reason=payload.comments)
     db.commit()
     return {"id": a.id, "version": a.version, "resource": resource.employee_name, "project": project.name, "role": role,
-            "weeks_filled": len(filled.get("after", [])), "past_weeks_skipped": skipped_past, "warnings": filled.get("warnings", [])}
+            "weeks_filled": len(filled.get("after", [])), "past_weeks_skipped": skipped_past, "full_week_hours": full,
+            "prorated_weeks": prorated, "warnings": filled.get("warnings", [])}
+
+
+def full_week_rate(rows, week, old_win, new_win, commitments, capacity):
+    """The assignment's full-week hours, used to re-pro-rate a partial week after a date change:
+    1) hours of the nearest week fully worked under both the old and new dates (the actual plan),
+    2) otherwise capacity x the contractual % in effect for that week, 3) otherwise None (caller rescales by ratio)."""
+    full = [x for x in rows if rules.working_days_in_week(x.week_start, *old_win) == rules.WORKING_DAYS_PER_WEEK
+            and rules.working_days_in_week(x.week_start, *new_win) == rules.WORKING_DAYS_PER_WEEK]
+    if full:
+        return min(full, key=lambda x: abs((x.week_start - week).days)).hours
+    c = rules.commitment_for_week(commitments, week)
+    if c is not None and c.commitment_pct is not None:
+        return rules.full_week_hours(capacity, c.commitment_pct)
+    return None
 
 
 class AssignmentUpdate(BaseModel):
@@ -712,6 +741,7 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
         a.comments = payload.comments
 
     week_changes: dict[date, float] = {}
+    date_warnings: list[str] = []
     if "start_date" in sent or "end_date" in sent:
         new_start = payload.start_date if "start_date" in sent else a.start_date
         new_end = payload.end_date if "end_date" in sent else a.end_date
@@ -729,6 +759,27 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
                                           "errors": [{"week": x.week_start.isoformat(), "error": f"{x.hours:g}h already planned"} for x in past]})
             for x in outside:
                 week_changes[x.week_start] = 0
+            # Weeks whose working-day coverage changes (new first / last week) are re-pro-rated at the same full-week
+            # rate. Past weeks only with the past-week override; otherwise they are reported and left unchanged.
+            old_win = rules.effective_window(a, project)
+            new_win = rules.effective_window(type("W", (), {"start_date": new_start, "end_date": new_end})(), project)
+            outside_weeks = {x.week_start for x in outside}
+            rows = [x for x in db.scalars(select(WPA).where(WPA.assignment_id == a.id, WPA.hours > 0)).all() if x.week_start not in outside_weeks]
+            commitments = db.scalars(select(CAC).where(CAC.assignment_id == a.id)).all()
+            capacity = db.get(Resource, a.resource_id).weekly_capacity_hours or 40
+            for x in rows:
+                if rules.working_days_in_week(x.week_start, *old_win) == rules.working_days_in_week(x.week_start, *new_win):
+                    continue
+                rate = full_week_rate(rows, x.week_start, old_win, new_win, commitments, capacity)
+                new_h = rules.prorated_hours(rate, x.week_start, *new_win) if rate is not None else \
+                    rules.rescale_for_dates(x.hours, x.week_start, *old_win, *new_win)
+                if new_h is None or abs(new_h - x.hours) < 1e-9:
+                    continue
+                if x.week_start < cw and not allow:
+                    date_warnings.append(f"Week of {x.week_start.isoformat()} is a past week: kept at {x.hours:g}h "
+                                         f"(would be {new_h:g}h for the new dates). Unlock past weeks to recalculate it.")
+                else:
+                    week_changes[x.week_start] = new_h
             before["dates"], after["dates"] = {"start": a.start_date, "end": a.end_date}, {"start": new_start, "end": new_end}
             a.start_date, a.end_date = new_start, new_end
 
@@ -755,8 +806,9 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
             raise HTTPException(422, "Weekly hours can only be changed from the current week onward (past weeks are locked)")
         if not a.end_date:
             raise HTTPException(422, "Set an assignment end date before applying weekly hours to future weeks")
+        start, end = rules.effective_window(a, project)
         for w in horizon_weeks(wf, a.end_date):
-            week_changes[w] = payload.weekly_hours
+            week_changes[w] = rules.hours_for_week(payload.weekly_hours, w, start, end)   # partial last/first week pro-rated
         after["weekly_hours"] = {"hours": payload.weekly_hours, "from_week": wf, "to": a.end_date}
         effective = effective or wf
 
@@ -769,7 +821,8 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
     bump(a)
     write_audit(db, user, a, "update", before, after, effective_date=effective, reason=payload.reason or payload.comments)
     db.commit()
-    return {"status": "saved", "id": a.id, "version": a.version, "weeks_changed": len(result["after"]), "warnings": result["warnings"]}
+    return {"status": "saved", "id": a.id, "version": a.version, "weeks_changed": len(result["after"]),
+            "warnings": date_warnings + result["warnings"]}
 
 
 class Release(BaseModel):

@@ -14,13 +14,16 @@ No passwords or secrets are stored in this document. All local secrets live in `
 ## Project location
 
 ```
-C:\Users\rSTAR_User\OneDrive - rSTAR Technologies LLC\Vaibhav\rSTAR Management\Claude Project\Resource360 Project\resource360
+C:\Users\rSTAR_User\OneDrive - rSTAR Technologies LLC\Vaibhav\rSTAR Management\Claude Project\Resource360 Project\Resource-360
 ```
+
+This is the git repository and the codebase in use (since 2026-12-02). The earlier working copy `...\Resource360 Project\resource360` is no longer used.
+On Windows the backend uses `backend\.venv`; `backend\.venv-mac` belongs to the Mac setup (`Run Resource360.command`).
 
 Below, `$R360` refers to this folder:
 
 ```powershell
-$R360 = "C:\Users\rSTAR_User\OneDrive - rSTAR Technologies LLC\Vaibhav\rSTAR Management\Claude Project\Resource360 Project\resource360"
+$R360 = "C:\Users\rSTAR_User\OneDrive - rSTAR Technologies LLC\Vaibhav\rSTAR Management\Claude Project\Resource360 Project\Resource-360"
 ```
 
 ## Important: Application Control on this machine
