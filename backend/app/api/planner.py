@@ -841,6 +841,10 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
                     if h is not None:
                         week_changes[w] = h
                         recalculated += 1
+                if not recalculated:
+                    date_warnings.append(f"Weekly hours were not recalculated: the assignment ends ({win_end.isoformat() if win_end else last.isoformat()}) "
+                                         f"before the Allocation % effective date ({eff.isoformat()}). To correct past weeks, unlock past weeks "
+                                         "and set the effective date to the assignment start.")
                 after["hours_recalculated_from"] = {"from": eff, "weeks": recalculated}
                 effective = effective or eff
 

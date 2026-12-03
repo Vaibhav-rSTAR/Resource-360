@@ -26,3 +26,4 @@ workbook-migration-preview.json
 
 # Excel sync reconciliation reports (contain business data)
 backend/sync-reports/
+logs/
