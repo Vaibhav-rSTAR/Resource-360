@@ -134,6 +134,25 @@ def test_changing_start_date_reprorates_first_week():
     assert hours(a['id']) == {'2026-11-30': 40, '2026-12-07': 40, '2026-12-14': 40}
 
 
+def test_extending_end_date_fills_the_new_weeks():
+    a = create('Ben', role_name='Extend', commitment_pct=50, confirm_overlap=True, start_date='2026-11-30', end_date='2026-12-09')   # ends Wed
+    assert hours(a['id']) == {'2026-11-30': 20, '2026-12-07': 12}
+    v = client.get(f'/api/assignments/{a["id"]}', headers=h()).json()['version']
+    r = client.put(f'/api/assignments/{a["id"]}', json={'version': v, 'end_date': '2026-12-24', 'confirm_overlap': True}, headers=h())  # Thu 24 Dec
+    assert r.status_code == 200, r.text
+    assert hours(a['id']) == {'2026-11-30': 20, '2026-12-07': 20, '2026-12-14': 20, '2026-12-21': 16}
+    v = r.json()['version']                                                                        # shortening again clears / re-pro-rates
+    client.put(f'/api/assignments/{a["id"]}', json={'version': v, 'end_date': '2026-12-15', 'confirm_overlap': True}, headers=h())
+    assert hours(a['id']) == {'2026-11-30': 20, '2026-12-07': 20, '2026-12-14': 8}
+
+
+def test_extending_end_date_uses_planned_full_week_hours():
+    a = create('Dee', role_name='ExtendManual', commitment_pct=None, weekly_hours=30, confirm_overlap=True, start_date='2026-11-30', end_date='2026-12-11')
+    assert hours(a['id']) == {'2026-11-30': 30, '2026-12-07': 30}
+    _edit(a['id'], end_date='2026-12-25', confirm_overlap=True)
+    assert hours(a['id']) == {'2026-11-30': 30, '2026-12-07': 30, '2026-12-14': 30, '2026-12-21': 30}
+
+
 def test_past_first_week_needs_override_when_dates_change():
     db = SessionLocal()
     try:   # an assignment that already has history: 40h in the past week of 16 Nov

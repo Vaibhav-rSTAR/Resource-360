@@ -57,3 +57,12 @@ tr.closed-row td,tr.closed-row td.sticky{color:#8a96a8;background:#fafbfc}tr.clo
 .sub-table.dep td.red b{color:#c43e49}.small{font-size:11.5px}
 .ptoast{position:fixed;right:24px;bottom:22px;z-index:60;display:flex;gap:10px;align-items:flex-start;max-width:440px;background:white;border:1px solid #dfe6ef;border-left:4px solid #28845b;border-radius:9px;padding:12px 12px 12px 14px;box-shadow:0 12px 36px #17243a22;font-size:12.5px;color:#33445e}.ptoast.warn{border-left-color:#d98a1c}.ptoast.error{border-left-color:#c43e49}.ptoast-icon{color:#28845b;margin-top:1px}.ptoast.warn .ptoast-icon{color:#d98a1c}.ptoast.error .ptoast-icon{color:#c43e49}.ptoast ul{margin:6px 0 0;padding-left:16px;color:#5d6b80;line-height:1.5}
 @media(max-width:1100px){.sidebar{width:190px}.main{padding:0 18px 25px}.metrics{grid-template-columns:repeat(2,1fr)}.table-head{align-items:flex-start;flex-direction:column}.table-wrap{max-height:unset}.loading{left:205px}}@media(max-width:760px){.sidebar{width:62px;padding:15px 7px}.brand{padding:0 3px 22px}.brand>div:last-child,.workspace,.nav:not(.active){display:none}.nav{font-size:0;justify-content:center;padding:12px}.nav.active{font-size:0}.side-bottom{flex-wrap:wrap;justify-content:center}.user-meta,.side-bottom .icon-btn{display:none}.main{padding:0 12px}.topbar{height:95px}.topbar h1{font-size:18px}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:21px}.toolbar{align-items:stretch;flex-direction:column}.search{width:100%}.toolbar-right{flex-wrap:wrap}.dashboard-grid{grid-template-columns:1fr}.legend{gap:8px}.loading{left:75px}}
+
+/* Show / Hide password field (PasswordInput.jsx) */
+.pw-field{position:relative;display:block;width:100%}
+.pw-field input{width:100%;padding-right:42px!important}
+.pw-field input::-ms-reveal,.pw-field input::-ms-clear{display:none}
+.pw-toggle{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#6b7b92;cursor:pointer;padding:0}
+.pw-toggle:hover:not(:disabled){background:#eef3fa;color:#17243a}
+.pw-toggle:focus-visible{outline:2px solid #7195d4;outline-offset:1px}
+.pw-toggle:disabled{cursor:not-allowed;opacity:.5}

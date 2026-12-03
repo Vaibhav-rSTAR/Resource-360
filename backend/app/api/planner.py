@@ -783,6 +783,27 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
                                          f"(would be {new_h:g}h for the new dates). Unlock past weeks to recalculate it.")
                 else:
                     week_changes[x.week_start] = new_h
+            # Weeks newly covered by the new dates (end date extended / start date moved earlier) and not yet planned
+            # are filled at the assignment's full-week rate, pro-rated by working days.
+            if new_win[0] and new_win[1]:
+                planned = {x.week_start for x in rows}
+                for w in horizon_weeks(new_win[0], new_win[1]):
+                    if w in planned or w in week_changes or rules.working_days_in_week(w, *old_win) > 0 \
+                            or rules.working_days_in_week(w, *new_win) == 0:
+                        continue
+                    rate = full_week_rate(rows, w, old_win, new_win, commitments, capacity)
+                    if rate is None:
+                        date_warnings.append(f"Week of {w.isoformat()} was added by the new dates but has no Allocation % "
+                                             "or planned week to derive hours from; enter its hours manually.")
+                        continue
+                    new_h = rules.prorated_hours(rate, w, *new_win)
+                    if not new_h:
+                        continue
+                    if w < cw and not allow:
+                        date_warnings.append(f"Week of {w.isoformat()} is a past week: not filled (would be {new_h:g}h "
+                                             "for the new dates). Unlock past weeks to fill it.")
+                    else:
+                        week_changes[w] = new_h
             before["dates"], after["dates"] = {"start": a.start_date, "end": a.end_date}, {"start": new_start, "end": new_end}
             a.start_date, a.end_date = new_start, new_end
 
