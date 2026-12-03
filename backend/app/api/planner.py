@@ -449,14 +449,14 @@ def assignment_audit(assignment_id: int, db: Session = Depends(get_db), user: Us
 @router.get('/audit')
 def audit_history(q: str = "", action: str | None = None, from_date: date | None = None, to_date: date | None = None,
                   assignment_id: int | None = None,
-                  entity: Literal["all", "assignment", "client", "project", "resource", "skill", "designation"] = "all",
+                  entity: Literal["all", "assignment", "client", "project", "resource", "skill", "designation", "report"] = "all",
                   entity_id: int | None = None,
                   page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
                   db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Organization-wide Audit History for assignment, client and project changes (PRD 9, AC12)."""
     require_audit_view(user)
     types = {"assignment": [AUDIT_ENTITY], "client": ["client"], "project": ["project"], "resource": ["resource"],
-             "skill": ["skill"], "designation": ["designation"]}.get(entity, [AUDIT_ENTITY, "client", "project", "resource", "skill", "designation"])
+             "skill": ["skill"], "designation": ["designation"], "report": ["report"]}.get(entity, [AUDIT_ENTITY, "client", "project", "resource", "skill", "designation", "report"])
     query = select(AuditLog).where(AuditLog.entity_type.in_(types))
     if entity_id is not None:
         query = query.where(AuditLog.entity_id == str(entity_id))
