@@ -19,4 +19,14 @@ try:
     user=db.scalar(select(User).where(User.email==email))
     if not user: db.add(User(email=email,password_hash=hash_password(password),role_id=roles['Super Administrator'].id))
     db.commit(); print(f'Admin provisioned: {email}')
+    # Optional view-only Delivery Manager (sees the complete portfolio, changes nothing). Its password always follows
+    # R360_VIEWER_PASSWORD: change the value and run seed.py again to reset it.
+    viewer_email=os.getenv('R360_VIEWER_EMAIL','viewer@resource360.local')
+    viewer_password=os.getenv('R360_VIEWER_PASSWORD')
+    if viewer_password:
+        viewer=db.scalar(select(User).where(User.email==viewer_email))
+        if not viewer:
+            viewer=User(email=viewer_email,role_id=roles['Delivery Manager'].id); db.add(viewer)
+        viewer.password_hash=hash_password(viewer_password); viewer.view_only=True; viewer.active=True
+        db.commit(); print(f'View-only viewer provisioned: {viewer_email}')
 finally: db.close()

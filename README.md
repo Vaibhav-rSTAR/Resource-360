@@ -39,6 +39,9 @@ DATABASE_URL=postgresql+psycopg://resource360:replace-this-password@localhost:54
 JWT_SECRET=replace-with-a-long-random-secret
 R360_ADMIN_EMAIL=admin@resource360.local
 R360_ADMIN_PASSWORD=replace-with-a-strong-password
+# optional: view-only Delivery Manager (sees the complete portfolio, changes nothing)
+R360_VIEWER_EMAIL=viewer@resource360.local
+R360_VIEWER_PASSWORD=replace-with-a-strong-password
 ```
 
 Initialize schema and seed an initial administrator:
