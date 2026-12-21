@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import (Resource, Skill, ResourceSkill, Designation, ResourceDesignationHistory, ResourceProjectAssignment as RPA,
                         WeeklyPlannedAllocation as WPA, WeeklyActualHours, Project, User, AuditLog, UserPortfolioAccess)
-from app.core.security import current_user, MASTER_DATA_ADMIN_ROLES, RESOURCE_DELETE_ROLES
+from app.core.security import current_user, is_view_only, MASTER_DATA_ADMIN_ROLES, RESOURCE_DELETE_ROLES
 from app.services import allocation_rules as rules
 from app.api.planner import release_core, past_allowed, _iso
 
@@ -65,6 +65,8 @@ def dm_scope_resource_ids(db, scopes) -> set[int]:
 
 
 def can_edit(user, r, scope_ids) -> bool:
+    if is_view_only(user):
+        return False
     if user.role.name in ADMIN:
         return True
     return user.role.name == "Delivery Manager" and r.id in scope_ids
@@ -223,7 +225,7 @@ def resource_out(r, ctx, user=None, scope_ids=frozenset()):
             "current_planned_hours": hrs, "current_allocation_pct": pct, "availability": availability_of(pct),
             "active_assignments": ctx["active_counts"].get(r.id, 0),
             "can_edit": bool(user) and can_edit(user, r, scope_ids) and status != "Separated",
-            "can_delete": bool(user) and user.role.name in RESOURCE_DELETE_ROLES}
+            "can_delete": bool(user) and user.role.name in RESOURCE_DELETE_ROLES and not is_view_only(user)}
 
 
 @router.get('/resources')
@@ -893,7 +895,9 @@ def deactivate_designation(did: int, db: Session = Depends(get_db), user: User =
 def resource_meta(db: Session = Depends(get_db), user: User = Depends(current_user)):
     def distinct(col):
         return sorted({v for v in db.scalars(select(col).distinct()).all() if v})
-    return {"can_create": user.role.name in ADMIN, "can_manage_masters": user.role.name in ADMIN, "can_delete": user.role.name in RESOURCE_DELETE_ROLES,
+    editor = not is_view_only(user)
+    return {"can_create": editor and user.role.name in ADMIN, "can_manage_masters": editor and user.role.name in ADMIN,
+            "can_delete": editor and user.role.name in RESOURCE_DELETE_ROLES,
             "employment_statuses": EMPLOYMENT_STATUSES, "employment_types": EMPLOYMENT_TYPES, "job_families": JOB_FAMILIES,
             "skill_categories": SKILL_CATEGORIES, "proficiency_levels": PROFICIENCY, "status_reasons": STATUS_REASONS,
             "availability_values": ("Available", "Partially Available", "Allocated"),

@@ -26,7 +26,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
 
 @router.get('/auth/me')
 def me(user: User = Depends(current_user)):
-    return {"id":user.id,"email":user.email,"role":user.role.name}
+    return {"id":user.id,"email":user.email,"role":user.role.name,"view_only":bool(user.view_only)}
 
 # GET /api/resources (and Resource Master management) lives in app/api/resources.py.
 

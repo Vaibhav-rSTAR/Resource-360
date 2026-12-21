@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import (Client, Project, Resource, ResourceProjectAssignment as RPA, WeeklyPlannedAllocation as WPA,
                         User, AuditLog, UserPortfolioAccess, Role)
-from app.core.security import current_user, MASTER_DATA_ADMIN_ROLES
+from app.core.security import current_user, is_view_only, MASTER_DATA_ADMIN_ROLES
 from app.services import allocation_rules as rules
 from app.api.planner import release_core, past_allowed, _iso
 
@@ -46,12 +46,16 @@ def _scopes(db, user):
 
 
 def can_manage_client(user, client, scopes) -> bool:
+    if is_view_only(user):
+        return False
     if user.role.name in MASTER_DATA_ADMIN_ROLES:
         return True
     return user.role.name == "Delivery Manager" and any(s.client_id == client.id for s in scopes)
 
 
 def can_manage_project(user, project, scopes) -> bool:
+    if is_view_only(user):
+        return False
     if user.role.name in MASTER_DATA_ADMIN_ROLES:
         return True
     return user.role.name == "Delivery Manager" and any(
@@ -171,8 +175,9 @@ def compute_stats(db, projects):
 def meta(db: Session = Depends(get_db), user: User = Depends(current_user)):
     scopes = _scopes(db, user)
     users = db.execute(select(User, Role).join(Role, Role.id == User.role_id).where(User.active == True).order_by(User.email)).all()
-    return {"can_create_client": user.role.name in MASTER_DATA_ADMIN_ROLES,
-            "can_create_project": user.role.name in MASTER_DATA_ADMIN_ROLES or any(s.client_id for s in scopes),
+    editor = not is_view_only(user)
+    return {"can_create_client": editor and user.role.name in MASTER_DATA_ADMIN_ROLES,
+            "can_create_project": editor and (user.role.name in MASTER_DATA_ADMIN_ROLES or any(s.client_id for s in scopes)),
             "project_types": PROJECT_TYPES, "project_statuses": PROJECT_STATUSES, "editable_project_statuses": EDITABLE_PROJECT_STATUSES,
             "transitions": {str(k): sorted(v) for k, v in TRANSITIONS.items()}, "close_reasons": CLOSE_REASONS,
             "users": [{"id": u.id, "email": u.email, "role": r.name} for u, r in users], "delete_supported": False}

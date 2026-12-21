@@ -15,6 +15,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    view_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))  # see security.is_view_only
     role: Mapped[Role] = relationship()
 
 class Client(Base):

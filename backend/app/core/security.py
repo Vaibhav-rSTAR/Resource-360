@@ -1,5 +1,5 @@
 import base64, hashlib, hmac, json, os, time
-from fastapi import HTTPException, Depends, status
+from fastapi import HTTPException, Depends, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.db import get_db
@@ -20,6 +20,14 @@ MASTER_DATA_ADMIN_ROLES = {"Super Administrator", "Resource Manager"}
 RESOURCE_DELETE_ROLES = {"Super Administrator"}
 # Audit History is accessible to authorized users (PRD 9): administrators, delivery leadership, allocation editors and PMO.
 AUDIT_VIEW_ROLES = {"Super Administrator", "Director of Delivery", "Resource Manager", "Delivery Manager", "PMO"}
+# View-only accounts (users.view_only, user decision 21 Dec 2026): e.g. a Delivery Manager with read-only access to the
+# complete portfolio. Whatever the role, such a user sees the whole organization (planner, Heat Map, bench, reports,
+# exports, audit history) and can change nothing: every data-changing request is refused in current_user.
+READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def is_view_only(user) -> bool:
+    return bool(getattr(user, "view_only", False))
 
 # PBKDF2-HMAC-SHA256 password hashing; no third-party password library required.
 def hash_password(password: str) -> str:
@@ -55,10 +63,12 @@ def _decode_token(token: str):
         return data
     except Exception: raise HTTPException(status_code=401,detail='Invalid or expired credentials',headers={'WWW-Authenticate':'Bearer'})
 
-def current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     email=_decode_token(token).get('sub')
     user=db.query(User).filter(User.email==email,User.active==True).first()
     if not user: raise HTTPException(status_code=401,detail='Invalid or expired credentials',headers={'WWW-Authenticate':'Bearer'})
+    if is_view_only(user) and request.method not in READ_METHODS:
+        raise HTTPException(status_code=403,detail='This is a view-only account: it cannot change anything')
     return user
 
 def require_roles(*roles):
@@ -68,5 +78,5 @@ def require_roles(*roles):
     return dependency
 
 def assert_allocation_editor(user: User):
-    if user.role.name not in ALLOCATION_EDIT_ROLES:
+    if user.role.name not in ALLOCATION_EDIT_ROLES or is_view_only(user):
         raise HTTPException(status_code=403,detail='Only Super Administrators, Delivery Managers and Resource Managers may modify allocations')

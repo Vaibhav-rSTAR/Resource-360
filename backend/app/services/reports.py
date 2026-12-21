@@ -93,7 +93,7 @@ def _r1(x):
 def portfolio_project_ids(db, user: User):
     """None = organization-wide; otherwise the set of project ids the user may report on."""
     role = user.role.name
-    if role in ORG_WIDE_REPORT_ROLES:
+    if role in ORG_WIDE_REPORT_ROLES or getattr(user, "view_only", False):   # view-only accounts see the whole organization
         return None
     ids = set()
     scopes = db.scalars(select(UserPortfolioAccess).where(UserPortfolioAccess.user_id == user.id)).all()

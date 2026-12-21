@@ -18,7 +18,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def require_export(user: User = Depends(current_user)) -> User:
-    if user.role.name not in EXPORT_ROLES:
+    if user.role.name not in EXPORT_ROLES and not getattr(user, "view_only", False):   # view-only: whole-organization read access
         raise HTTPException(403, "Only Super Administrators, Resource Managers, Directors of Delivery, Executive Leadership "
                                  "and PMO can export the complete Resource360 data")
     return user

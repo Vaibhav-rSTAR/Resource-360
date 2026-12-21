@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import (Client, Project, Resource, ResourceProjectAssignment, ContractualAllocationCommitment,
                         WeeklyPlannedAllocation, WeeklyActualHours, User, AuditLog, UserPortfolioAccess)
-from app.core.security import current_user, ALLOCATION_EDIT_ROLES, ORG_WIDE_EDIT_ROLES, AUDIT_VIEW_ROLES
+from app.core.security import current_user, is_view_only, ALLOCATION_EDIT_ROLES, ORG_WIDE_EDIT_ROLES, AUDIT_VIEW_ROLES
 from app.services import allocation_rules as rules
 from app.services import planning_horizon as horizon
 
@@ -33,7 +33,13 @@ def _dm_scopes(db: Session, user: User):
     return db.scalars(select(UserPortfolioAccess).where(UserPortfolioAccess.user_id == user.id)).all()
 
 
+def can_edit_role(user: User) -> bool:
+    return user.role.name in ALLOCATION_EDIT_ROLES and not is_view_only(user)
+
+
 def can_edit_project(user: User, project: Project, scopes) -> bool:
+    if is_view_only(user):
+        return False
     if user.role.name in ORG_WIDE_EDIT_ROLES:
         return True
     if user.role.name != "Delivery Manager":
@@ -43,7 +49,7 @@ def can_edit_project(user: User, project: Project, scopes) -> bool:
 
 
 def require_edit(db: Session, user: User, project: Project):
-    if user.role.name not in ALLOCATION_EDIT_ROLES:
+    if not can_edit_role(user):
         raise HTTPException(403, "Only Super Administrators, Delivery Managers and Resource Managers may modify allocations")
     if not can_edit_project(user, project, _dm_scopes(db, user)):
         raise HTTPException(403, "Delivery Manager has no allocation access to this project portfolio")
@@ -236,7 +242,7 @@ def planner(start: date, weeks: int = Query(12, ge=1, le=26), status: str = "Act
     first, weeks = week_list[0], len(week_list)
     idx = {w: i for i, w in enumerate(week_list)}
     cw = rules.current_week()
-    edit_role = user.role.name in ALLOCATION_EDIT_ROLES
+    edit_role = can_edit_role(user)
     scopes = _dm_scopes(db, user) if user.role.name == "Delivery Manager" else []
 
     resources = {r.id: r for r in db.scalars(select(Resource)).all()}
@@ -284,7 +290,7 @@ def planner(start: date, weeks: int = Query(12, ge=1, le=26), status: str = "Act
                           "lifetime_total": sum(x["lifetime_total"] for x in a_out), "assignments": a_out})
         clients_out.append({"id": c.id, "name": c.name, "weekly": c_weekly, "window_total": sum(c_weekly), "projects": p_out})
     return {"start": first, "weeks": week_list, "current_week": cw, "role": user.role.name, "status": status,
-            "can_edit_role": edit_role, "can_override_past": user.role.name in ORG_WIDE_EDIT_ROLES,
+            "can_edit_role": edit_role, "view_only": is_view_only(user), "can_override_past": user.role.name in ORG_WIDE_EDIT_ROLES and not is_view_only(user),
             "can_view_audit": user.role.name in AUDIT_VIEW_ROLES,
             "release_reasons": rules.RELEASE_REASONS,
             "person_week_totals": person_totals, "clients": clients_out}
@@ -317,7 +323,7 @@ def list_assignments(start: date | None = None, weeks: int = Query(12, ge=1, le=
     cw = rules.current_week()
     week_list = horizon.window(start or cw, weeks)  # kept inside the planning horizon
     first, weeks = week_list[0], len(week_list)
-    edit_role = user.role.name in ALLOCATION_EDIT_ROLES
+    edit_role = can_edit_role(user)
     scopes = _dm_scopes(db, user) if user.role.name == "Delivery Manager" else []
     query = select(RPA, Resource, Project, Client).join(Resource, Resource.id == RPA.resource_id) \
         .join(Project, Project.id == RPA.project_id).outerjoin(Client, Client.id == Project.client_id)
@@ -374,7 +380,7 @@ def list_assignments(start: date | None = None, weeks: int = Query(12, ge=1, le=
             person_totals.setdefault(rid, [0.0] * weeks)[idx[wk]] = hrs
     return {"items": page_items, "total": total, "page": page, "page_size": page_size,
             "pages": max(1, -(-total // page_size)), "weeks": week_list, "current_week": cw, "role": user.role.name,
-            "can_edit_role": edit_role, "can_override_past": user.role.name in ORG_WIDE_EDIT_ROLES,
+            "can_edit_role": edit_role, "view_only": is_view_only(user), "can_override_past": user.role.name in ORG_WIDE_EDIT_ROLES and not is_view_only(user),
             "can_view_audit": user.role.name in AUDIT_VIEW_ROLES,
             "person_week_totals": {rid: person_totals.get(rid, [0.0] * weeks) for rid in rids}}
 
@@ -401,7 +407,7 @@ def get_assignment_detail(assignment_id: int, db: Session = Depends(get_db), use
             "actual_hours": [{"week_start": x.week_start, "hours": x.hours} for x in actual],
             "lifetime_total": sum(x.hours for x in plans), "future_total": sum(x.hours for x in plans if x.week_start >= cw),
             "released_by_user_id": a.released_by_user_id, "released_at": a.released_at, "created_at": a.created_at, "updated_at": a.updated_at,
-            "can_edit": user.role.name in ALLOCATION_EDIT_ROLES and can_edit_project(user, p, scopes) and (a.lifecycle_status or "Active") == "Active",
+            "can_edit": can_edit_role(user) and can_edit_project(user, p, scopes) and (a.lifecycle_status or "Active") == "Active",
             "current_week": cw, "release_reasons": rules.RELEASE_REASONS}
 
 

@@ -90,7 +90,8 @@ if(!meta)return <div className="panel planner-empty">{loading?'Loading allocatio
 const cw=meta.current_week;const weeks=meta.weeks;const ctx={cw,weeks,meta,unlockPast,onSave:saveCell,notify,act:(type,a,p)=>setModal({type,a,p})};
 const editableAny=view==='list'?meta.can_edit_role:data.clients.some(c=>c.projects.some(p=>p.can_edit));
 return <>
-{!meta.can_edit_role&&<div className="info-bar"><Lock size={15}/><span><b>View only.</b> You're signed in as <b>{meta.role}</b>. Assignments can be changed by Super Administrators, Resource Managers and Delivery Managers (within their portfolio).</span></div>}
+{meta.view_only&&<div className="info-bar"><Lock size={15}/><span><b>View-only account.</b> You're signed in as <b>{meta.role}</b> with read-only access to the complete portfolio: you can see everything but cannot change anything.</span></div>}
+{!meta.can_edit_role&&!meta.view_only&&<div className="info-bar"><Lock size={15}/><span><b>View only.</b> You're signed in as <b>{meta.role}</b>. Assignments can be changed by Super Administrators, Resource Managers and Delivery Managers (within their portfolio).</span></div>}
 {meta.can_edit_role&&!editableAny&&view!=='list'&&<div className="info-bar"><Lock size={15}/><span><b>No portfolio assigned.</b> As a Delivery Manager you can edit only the clients or projects assigned to you, and none are assigned yet. Ask an administrator.</span></div>}
 <section className="filters"><div className="search"><Search size={16}/><input placeholder="Search client, project, employee or role…" value={q} onChange={e=>setQ(e.target.value)}/></div>
 <select className="select" value={clientF} onChange={e=>{setClientF(e.target.value);setProjectF('')}} aria-label="Client"><option value="">All clients</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
