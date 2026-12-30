@@ -206,11 +206,21 @@ def test_deactivate_blocks_new_assignments_and_reactivate():
     blocked = client.post('/api/assignments', json={'project_id': IDS['project'], 'resource_id': IDS['asha'], 'role_name': 'QA', 'billable_classification': 'Billable',
                                                     'start_date': '2026-11-23', 'end_date': '2026-12-31'}, headers=h('rm'))
     assert blocked.status_code == 422 and 'Inactive' in blocked.json()['detail']
-    assert client.put(f'/api/resources/{IDS["asha"]}', json={'version': r.json()['version'], 'employment_status': 'Inactive'}, headers=h('rm')).status_code == 422  # use action
     v = emp(IDS['asha'])['version']
     assert client.put(f'/api/resources/{IDS["asha"]}', json={'version': v, 'employment_status': 'Active'}, headers=h('rm')).status_code == 200   # reactivate
     assert emp(IDS['asha'])['assignable'] is True
     assert 'reactivate' in [x['action'] for x in audit(IDS['asha'])]
+
+
+def test_set_inactive_via_edit():
+    d = emp(IDS['asha'])
+    r = client.put(f'/api/resources/{IDS["asha"]}', json={'version': d['version'], 'employment_status': 'Inactive'}, headers=h('rm'))
+    assert r.status_code == 200 and r.json()['status'] == 'saved'
+    d = emp(IDS['asha'])
+    assert d['employment_status'] == 'Inactive' and d['assignable'] is False
+    assert 'deactivate' in [x['action'] for x in audit(IDS['asha'])]
+    r = client.put(f'/api/resources/{IDS["asha"]}', json={'version': d['version'], 'employment_status': 'Active'}, headers=h('rm'))
+    assert r.status_code == 200 and emp(IDS['asha'])['assignable'] is True
 
 
 def test_separation_resolves_future_assignments_and_keeps_history():

@@ -366,7 +366,7 @@ class ResourceUpdate(BaseModel):
     department: str | None = Field(default=None, max_length=120)
     business_unit: str | None = Field(default=None, max_length=120)
     employment_type: str | None = None
-    employment_status: Literal["Active", "On Notice"] | None = None
+    employment_status: Literal["Active", "On Notice", "Inactive"] | None = None
     designation_id: int | None = None
     designation_effective_date: date | None = None
     job_family: str | None = None
@@ -440,6 +440,8 @@ def update_resource(rid: int, payload: ResourceUpdate, db: Session = Depends(get
         r.employment_status, r.status_effective_date = new_status, rules.today()
         if status == "Inactive":
             action = "reactivate"
+        elif new_status == "Inactive":            # same outcome as the Deactivate action
+            action, r.status_reason = "deactivate", payload.reason
         sync_active(r)
         if new_status == "Active" and r.date_of_exit:
             before.setdefault("date_of_exit", r.date_of_exit); after["date_of_exit"] = None; r.date_of_exit = None
@@ -459,7 +461,11 @@ def update_resource(rid: int, payload: ResourceUpdate, db: Session = Depends(get
         audit(db, user, "resource", r.id, action, before, after, effective_date=r.status_effective_date if "employment_status" in after else None,
               reason=payload.reason, context=res_context(r))
     warnings = []
-    if r.date_of_exit:
+    if new_status == "Inactive" and status != "Inactive":
+        active = active_assignments(db, r.id, rules.today())
+        if active:
+            warnings.append(f"{len(active)} active assignment(s) remain; release them in the Allocation Planner if the employee will not work on them")
+    elif r.date_of_exit:
         after_exit = [a for a in active_assignments(db, r.id, rules.today()) if not a.end_date or a.end_date > r.date_of_exit]
         if after_exit:
             warnings.append(f"{len(after_exit)} active assignment(s) continue past the planned exit date {r.date_of_exit.isoformat()} - resolve them before separation")
